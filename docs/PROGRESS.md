@@ -2,11 +2,11 @@
 
 ## Текущее состояние (Handoff)
 - **Статус**: `In Progress`
-- **Текущая фаза / шаг**: `Фаза 1 / Шаг 1 — конфиги готовы и запушены; docker compose build отложен пользователем на позже`
+- **Текущая фаза / шаг**: `Фаза 1 / Шаг 1 завершён; переход к Шагу 2 (uav_interfaces, #13)`
 - **Последнее обновление**: `2026-12-27`
-- **Режим Git**: `Существующий GitHub-репозиторий (SWAGA-AIR/drone-sim-core, ветка main)`
+- **Режим Git**: `Существующий GitHub-репозиторий (SWAGA-AIR/drone-sim-core, ветка chore/9-docker-setup от main)`
 - **Изоляция выполнения**: `Standard (выкл.)`
-- **Точный следующий шаг**: Завершить сборку `docker compose build` и smoke-проверку образа (Шаг 1, [#9](https://github.com/SWAGA-AIR/drone-sim-core/issues/9)) позже, либо параллельно начинать Шаг 2 (`uav_interfaces`, [#13](https://github.com/SWAGA-AIR/drone-sim-core/issues/13)) с командой.
+- **Точный следующий шаг**: Перейти к Шагу 2: реализовать пакет интерфейсов `uav_interfaces` ([#13](https://github.com/SWAGA-AIR/drone-sim-core/issues/13)) по `docs/SPEC.md` (R4) и `docs/PLAN.md`.
 
 ## Выполненные чекпойнты
 - [x] Тихий аудит воркспейса выполнен (`README.md`, `origin/main` = `SWAGA-AIR/drone-sim-core`, macOS `arm64`, установлены `docker` и `gh`)
@@ -15,7 +15,10 @@
 - [x] Получено явное одобрение пользователя (Hard Approval Gate)
 - [x] Локальный коммит утверждённых kickoff-документов (`bb42d4b`)
 - [x] Синхронизация `[BACKLOG]` (`#1`–`#6`) и `[NOW]` (Шаги 1–7: `#9`, `#13`, `#10`, `#12`, `#7`, `#11`, `#8`) с GitHub Issues и канбан-доской [SWAGA-AIR Project #1](https://github.com/orgs/SWAGA-AIR/projects/1)
-- [ ] Шаг 1: Гигиена репозитория и кроссплатформенный Docker-каркас (файлы созданы и проверены `docker compose config`/LF/multi-arch; `docker compose build` и smoke-проверка образа отложены пользователем)
+- [x] Шаг 1: Гигиена репозитория и кроссплатформенный Docker-каркас ([#9](https://github.com/SWAGA-AIR/drone-sim-core/issues/9)) — сборка `docker compose build` и smoke-проверка образа `drone-sim-core:jazzy-harmonic` на Windows `amd64` пройдены (`OK`, код выхода `0`)
+  - Окружение Windows `amd64`: Docker Engine `29.10.2` (`linux/amd64`), Docker Compose `v5.8.1`; `git ls-files --eol` = `i/lf w/lf` (без `CR`), `docker/entrypoint.sh` = `100755`, в `docker/Dockerfile` нет хардкода архитектуры.
+  - Валидация и сборка: `docker compose config` (CPU и override `docker-compose.nvidia.yml`) = код `0`; `docker compose --progress=plain build` = код `0` (PX4 SITL `v1.16.0`, `1092/1092` целей).
+  - Smoke-проверка (`ENABLE_NOVNC=0`): `ROS_DISTRO=jazzy` + `ros2 pkg prefix` (`/opt/ros/jazzy` для `rclpy`, `ros_gz_bridge`, `foxglove_bridge`, `cv_bridge`, `rmw_cyclonedds_cpp`; `ros2 --version` не поддерживается `ros2cli` в Jazzy), `Gazebo Sim 8.16.0`, `mavsdk` (`/usr/local/lib/python3.12/dist-packages/mavsdk/__init__.py`), `yaml`, `cv_bridge`, `numpy 1.26.4`, `pandas 2.3.3`, `ruff 0.17.8`, `pytest 7.4.4`, исполняемый `/opt/PX4-Autopilot/build/px4_sitl_default/bin/px4`, утилиты noVNC (`pgrep`, `Xvfb`, `x11vnc`, `fluxbox`, `websockify`) → `OK`, код `0`.
 
 ## Журнал решений (Mini-ADR)
 | Дата | Решение | Обоснование | Рассмотренные альтернативы |
@@ -38,6 +41,9 @@
 - **Windows CRLF**: без `.gitattributes` (`eol=lf`) bash/python-скрипты и entrypoint, закоммиченные из Windows, будут падать внутри Linux-контейнера.
 - **Системы координат**: рассинхрон ROS 2 `ENU / FLU` и PX4/MAVSDK `NED / FRD` — частая причина опасного поведения дрона; всю конвертацию держать строго в `uav_control/transforms.py` с юнит-тестами.
 - **Доступ `gh` / `docker` в песочнице терминала**: при первичном аудите конфиги `~/.docker/config.json` и `~/.config/gh/config.yml` были недоступны в стандартном sandbox-режиме; для команд `docker build` / `gh` может потребоваться подтверждение пользователя.
+- **Конфликт `pandas`/`numpy` в `PX4-Autopilot/Tools/setup/ubuntu.sh`**: незафиксированная зависимость `pandas>=0.21` в `requirements.txt` подтягивала `pandas 3.x` и `numpy 2.x`, что падало при попытке удалить системный Debian-пакет `numpy 1.26.4` (нужен `ros-jazzy-cv-bridge`). Решено без добавления новых зависимостей через временный `PIP_CONSTRAINT` (`numpy<2`, `pandas<3`) на время запуска `ubuntu.sh`.
+- **Неглубокий клон сабмодуля NuttX и `px_update_git_header.py`**: при `--shallow-submodules` у `platforms/nuttx/NuttX/nuttx` отсутствуют теги `nuttx-*`, из-за чего падала генерация `build_git_version.h`. Поскольку для POSIX SITL (`--no-nuttx`) NuttX не используется, перед сборкой выполняется `git -C /opt/PX4-Autopilot submodule deinit -f platforms/nuttx/NuttX/nuttx` (без правки исходников PX4).
+- **`ros2 --version` в ROS 2 Jazzy**: `ros2cli` не имеет флага `--version` (возвращает код `2`); для проверки ROS 2 в smoke-скриптах использовать `test "$ROS_DISTRO" = "jazzy"` и `ros2 pkg prefix rclpy`.
 
 ## Блокеры и открытые вопросы
-- `docker compose build` и дымовая проверка образа (Verification Gate Шага 1, [#9](https://github.com/SWAGA-AIR/drone-sim-core/issues/9)) отложены пользователем на позже — нужно выполнить перед закрытием Шага 1.
+- Активных блокеров нет. (Сборка и smoke-проверка образа подтверждены на Windows `amd64`; при переключении на macOS `arm64` рекомендуется дополнительно прогнать `docker compose build` на `arm64`.)

@@ -61,7 +61,10 @@ RUN python3 -m pip install --no-cache-dir \
 # PX4 SITL (clone and prebuild without installing conflicting sim tools)
 RUN git clone --depth 1 --branch "${PX4_VERSION}" --recursive --shallow-submodules \
     https://github.com/PX4/PX4-Autopilot.git /opt/PX4-Autopilot \
-    && bash /opt/PX4-Autopilot/Tools/setup/ubuntu.sh --no-nuttx --no-sim-tools \
+    && git -C /opt/PX4-Autopilot submodule deinit -f platforms/nuttx/NuttX/nuttx \
+    && printf 'numpy<2\npandas<3\n' > /tmp/px4-pip-constraints.txt \
+    && PIP_CONSTRAINT=/tmp/px4-pip-constraints.txt bash /opt/PX4-Autopilot/Tools/setup/ubuntu.sh --no-nuttx --no-sim-tools \
+    && rm -f /tmp/px4-pip-constraints.txt \
     && cd /opt/PX4-Autopilot \
     && DONT_RUN=1 make px4_sitl_default \
     && test -x /opt/PX4-Autopilot/build/px4_sitl_default/bin/px4 \
